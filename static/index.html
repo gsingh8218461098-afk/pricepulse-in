@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PricePulse IN — Amazon & Flipkart Price Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+  <!-- Navbar -->
+  <header class="bg-white border-b sticky top-0 z-20">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-extrabold text-indigo-600 tracking-tight">PricePulse IN</h1>
+        <p class="text-xs text-slate-500">Amazon.in & Flipkart Price History, Buy/Wait Advisor & Drop Alerts</p>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="loadDemo()" class="px-3 py-2 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200">
+          Load Sample Data
+        </button>
+        <button onclick="refreshPrices()" id="refreshBtn" class="px-3 py-2 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100">
+          Refresh Prices
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+    <!-- Track Form -->
+    <form id="trackForm" class="bg-white p-4 rounded-xl shadow-sm border mb-6 grid grid-cols-1 md:grid-cols-12 gap-3">
+      <input
+        id="urlInput"
+        type="url"
+        required
+        placeholder="Paste Amazon.in or Flipkart product link..."
+        class="md:col-span-6 px-4 py-2.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      />
+      <input
+        id="groupInput"
+        type="text"
+        placeholder="Compare Group (optional, e.g. iPhone 16 128GB)"
+        class="md:col-span-4 px-4 py-2.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      />
+      <button
+        type="submit"
+        id="trackBtn"
+        class="md:col-span-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg py-2.5 text-sm"
+      >
+        Track Price
+      </button>
+    </form>
+    <p id="statusMsg" class="text-sm mb-4 hidden"></p>
+
+    <!-- Tabs -->
+    <div class="flex flex-wrap gap-2 border-b pb-3 mb-6">
+      <button onclick="switchTab('all')" id="tab-all" class="tab-btn px-4 py-2 rounded-lg text-sm font-semibold bg-indigo-600 text-white">All Tracked</button>
+      <button onclick="switchTab('drops')" id="tab-drops" class="tab-btn px-4 py-2 rounded-lg text-sm font-semibold bg-white border hover:bg-slate-100">Hot Drops</button>
+      <button onclick="switchTab('compare')" id="tab-compare" class="tab-btn px-4 py-2 rounded-lg text-sm font-semibold bg-white border hover:bg-slate-100">Amazon vs Flipkart</button>
+      <button onclick="switchTab('alerts')" id="tab-alerts" class="tab-btn px-4 py-2 rounded-lg text-sm font-semibold bg-white border hover:bg-slate-100">Price Alerts</button>
+    </div>
+
+    <!-- Dynamic View Container -->
+    <div id="contentArea"></div>
+  </main>
+
+  <!-- Price History & Verdict Modal -->
+  <div id="chartModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-30">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl">
+      <div class="flex justify-between items-start gap-4 mb-3">
+        <div>
+          <h2 id="modalTitle" class="text-lg font-bold leading-snug">Price History</h2>
+          <p id="modalVerdict" class="text-sm mt-1"></p>
+        </div>
+        <button onclick="closeModal('chartModal')" class="text-slate-400 hover:text-black text-2xl leading-none">&times;</button>
+      </div>
+      <div class="grid grid-cols-3 gap-3 mb-4 text-center">
+        <div class="bg-green-50 p-2.5 rounded-lg">
+          <div class="text-xs text-green-700">Lowest Ever</div>
+          <div id="statLow" class="font-bold text-green-900"></div>
+        </div>
+        <div class="bg-blue-50 p-2.5 rounded-lg">
+          <div class="text-xs text-blue-700">Average</div>
+          <div id="statAvg" class="font-bold text-blue-900"></div>
+        </div>
+        <div class="bg-red-50 p-2.5 rounded-lg">
+          <div class="text-xs text-red-700">Highest Ever</div>
+          <div id="statHigh" class="font-bold text-red-900"></div>
+        </div>
+      </div>
+      <canvas id="priceChart" height="125"></canvas>
+    </div>
+  </div>
+
+  <!-- Target Price Alert Modal -->
+  <div id="alertModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-30">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl">
+      <div class="flex justify-between items-center mb-4">
+        <h2 class="text-lg font-bold">Set Target-Price Alert</h2>
+        <button onclick="closeModal('alertModal')" class="text-slate-400 hover:text-black text-2xl leading-none">&times;</button>
+      </div>
+      <p id="alertProductTitle" class="text-xs text-slate-500 mb-4 line-clamp-2"></p>
+      <form id="alertForm" class="space-y-3">
+        <input type="hidden" id="alertProductId" />
+        <div>
+          <label class="text-xs font-semibold block mb-1">Notify me when price drops to or below (₹)</label>
+          <input id="alertTarget" type="number" required min="1" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        </div>
+        <div>
+          <label class="text-xs font-semibold block mb-1">Email (optional)</label>
+          <input id="alertEmail" type="email" placeholder="you@example.com" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        </div>
+        <div>
+          <label class="text-xs font-semibold block mb-1">Telegram Chat ID (optional)</label>
+          <input id="alertTelegram" type="text" placeholder="e.g. 123456789" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        </div>
+        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-lg font-semibold text-sm">
+          Save Price Alert
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    let allProducts = [];
+    let allAlerts = [];
+    let currentTab = 'all';
+    let chartInstance = null;
+
+    const inr = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
+
+    const badgeColor = {
+      green: 'bg-green-100 text-green-800',
+      emerald: 'bg-emerald-100 text-emerald-800',
+      amber: 'bg-amber-100 text-amber-800',
+      red: 'bg-red-100 text-red-800',
+      gray: 'bg-slate-100 text-slate-700'
+    };
+
+    function showStatus(msg, isError = false) {
+      const el = document.getElementById('statusMsg');
+      el.textContent = msg;
+      el.className = `text-sm mb-4 ${isError ? 'text-red-600' : 'text-green-700'}`;
+    }
+
+    async function fetchAll() {
+      const [pRes, aRes] = await Promise.all([fetch('/api/products'), fetch('/api/alerts')]);
+      allProducts = await pRes.json();
+      allAlerts = await aRes.json();
+      render();
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.className = 'tab-btn px-4 py-2 rounded-lg text-sm font-semibold bg-white border hover:bg-slate-100';
+      });
+      document.getElementById(`tab-${tab}`).className = 'tab-btn px-4 py-2 rounded-lg text-sm font-semibold bg-indigo-600 text-white';
+      render();
+    }
+
+    function productCard(p) {
+      const platClass = p.platform === 'Amazon' ? 'bg-amber-100 text-amber-900' : 'bg-blue-100 text-blue-900';
+      return `
+        <div class="bg-white rounded-xl border shadow-sm p-4 flex flex-col justify-between">
+          <div>
+            <div class="flex flex-wrap justify-between items-center gap-1 mb-2">
+              <span class="text-xs font-bold px-2 py-0.5 rounded ${platClass}">${p.platform}</span>
+              <span class="text-xs font-bold px-2 py-0.5 rounded ${badgeColor[p.color] || badgeColor.gray}">${p.verdict}</span>
+            </div>
+            ${p.image ? `<img src="${p.image}" class="h-36 w-full object-contain my-2" />` : ''}
+            <h3 class="font-semibold text-sm line-clamp-2 mb-2">${p.title}</h3>
+          </div>
+          <div>
+            <div class="flex items-baseline gap-2">
+              <span class="text-2xl font-extrabold text-slate-900">${inr(p.current_price)}</span>
+              ${p.price_drop > 0 ? `<span class="text-xs line-through text-slate-400">${inr(p.previous_price)}</span>` : ''}
+              ${p.price_drop > 0 ? `<span class="text-xs font-bold text-green-700">↓${p.drop_percent}%</span>` : ''}
+            </div>
+            <div class="grid grid-cols-3 text-[11px] text-slate-500 bg-slate-50 rounded-lg p-2 my-3 text-center">
+              <div><div class="text-slate-400">Low</div><div class="font-semibold text-green-700">${inr(p.lowest_price)}</div></div>
+              <div><div class="text-slate-400">Avg</div><div class="font-semibold text-slate-700">${inr(p.avg_price)}</div></div>
+              <div><div class="text-slate-400">High</div><div class="font-semibold text-red-600">${inr(p.highest_price)}</div></div>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button onclick="openHistory(${p.id})" class="bg-slate-100 hover:bg-slate-200 text-xs py-2 rounded-lg font-semibold">Chart</button>
+              <button onclick="openAlertModal(${p.id})" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs py-2 rounded-lg font-semibold">Alert</button>
+              <a href="${p.url}" target="_blank" class="text-center bg-indigo-600 hover:bg-indigo-700 text-white text-xs py-2 rounded-lg font-semibold">Buy</a>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const container = document.getElementById('contentArea');
+
+      if (currentTab === 'all') {
+        if (!allProducts.length) {
+          container.innerHTML = `<div class="bg-white border rounded-xl p-8 text-center text-slate-500">No products tracked yet. Paste an Amazon.in or Flipkart link above, or click <b>Load Sample Data</b> to preview all features.</div>`;
+          return;
+        }
+        container.innerHTML = `<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">${allProducts.map(productCard).join('')}</div>`;
+      }
+
+      else if (currentTab === 'drops') {
+        const deals = [...allProducts]
+          .filter(p => p.price_drop > 0 || p.verdict === 'STRONG BUY' || p.verdict === 'GOOD BUY')
+          .sort((a, b) => (b.drop_percent + b.below_avg_percent) - (a.drop_percent + a.below_avg_percent));
+        if (!deals.length) {
+          container.innerHTML = `<div class="bg-white border rounded-xl p-8 text-center text-slate-500">No active price drops detected yet.</div>`;
+          return;
+        }
+        container.innerHTML = `<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">${deals.map(productCard).join('')}</div>`;
+      }
+
+      else if (currentTab === 'compare') {
+        const groups = {};
+        allProducts.filter(p => p.compare_group).forEach(p => {
+          groups[p.compare_group] = groups[p.compare_group] || [];
+          groups[p.compare_group].push(p);
+        });
+        const entries = Object.entries(groups).filter(([, items]) => items.length >= 2);
+        if (!entries.length) {
+          container.innerHTML = `<div class="bg-white border rounded-xl p-8 text-center text-slate-500">Add an Amazon link and a Flipkart link with the same <b>Compare Group</b> name (e.g. <i>iPhone 16 128GB</i>) to compare prices side-by-side.</div>`;
+          return;
+        }
+        container.innerHTML = `<div class="space-y-4">${entries.map(([name, items]) => {
+          const sorted = [...items].sort((a, b) => a.current_price - b.current_price);
+          const cheapest = sorted[0];
+          const savings = sorted[sorted.length - 1].current_price - cheapest.current_price;
+          return `
+            <div class="bg-white rounded-xl border p-5 shadow-sm">
+              <div class="flex flex-wrap justify-between items-center mb-4">
+                <h3 class="text-lg font-bold">${name}</h3>
+                <span class="text-xs font-bold bg-green-100 text-green-800 px-3 py-1 rounded-full">
+                  Best Price on ${cheapest.platform}: Save ${inr(savings)}
+                </span>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                ${sorted.map((item, idx) => `
+                  <div class="border rounded-lg p-4 flex justify-between items-center ${idx === 0 ? 'border-green-500 bg-green-50/40' : ''}">
+                    <div>
+                      <span class="text-xs font-bold px-2 py-0.5 rounded ${item.platform === 'Amazon' ? 'bg-amber-100 text-amber-900' : 'bg-blue-100 text-blue-900'}">${item.platform}</span>
+                      <div class="text-xl font-extrabold mt-1">${inr(item.current_price)}</div>
+                      <div class="text-xs text-slate-500">Lowest: ${inr(item.lowest_price)} · ${item.verdict}</div>
+                    </div>
+                    <a href="${item.url}" target="_blank" class="px-4 py-2 rounded-lg text-xs font-bold ${idx === 0 ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-800'}">
+                      ${idx === 0 ? 'Buy Cheapest' : 'View'}
+                    </a>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}</div>`;
+      }
+
+      else if (currentTab === 'alerts') {
+        if (!allAlerts.length) {
+          container.innerHTML = `<div class="bg-white border rounded-xl p-8 text-center text-slate-500">No alerts set yet. Click <b>Alert</b> on any product card to set your target price.</div>`;
+          return;
+        }
+        container.innerHTML = `
+          <div class="bg-white rounded-xl border divide-y">
+            ${allAlerts.map(a => `
+              <div class="p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="font-semibold text-sm">${a.title}</div>
+                  <div class="text-xs text-slate-500 mt-0.5">
+                    ${a.platform} · Current: <b>${inr(a.current_price)}</b> · Target: <b class="text-indigo-700">${inr(a.target_price)}</b>
+                    ${a.email ? ` · Email: ${a.email}` : ''}
+                    ${a.telegram_chat_id ? ` · Telegram: ${a.telegram_chat_id}` : ''}
+                  </div>
+                </div>
+                <div class="flex items-center gap-3">
+                  <span class="text-xs font-bold px-2.5 py-1 rounded-full ${a.triggered ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}">
+                    ${a.triggered ? 'Triggered' : 'Watching'}
+                  </span>
+                  <button onclick="deleteAlert(${a.id})" class="text-xs text-red-600 hover:underline">Delete</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+    }
+
+    async function openHistory(productId) {
+      const res = await fetch(`/api/products/${productId}/history`);
+      const { product, history } = await res.json();
+
+      document.getElementById('modalTitle').textContent = product.title;
+      document.getElementById('modalVerdict').innerHTML =
+        `<span class="font-bold px-2 py-0.5 rounded text-xs ${badgeColor[product.color]}">${product.verdict}</span> <span class="text-slate-600">${product.reason}</span>`;
+      document.getElementById('statLow').textContent = inr(product.lowest_price);
+      document.getElementById('statAvg').textContent = inr(product.avg_price);
+      document.getElementById('statHigh').textContent = inr(product.highest_price);
+
+      const modal = document.getElementById('chartModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      const ctx = document.getElementById('priceChart').getContext('2d');
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: history.map(h => new Date(h.checked_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })),
+          datasets: [
+            {
+              label: 'Price (₹)',
+              data: history.map(h => h.price),
+              borderColor: '#4f46e5',
+              backgroundColor: 'rgba(79, 70, 229, 0.1)',
+              fill: true,
+              tension: 0.25
+            },
+            {
+              label: 'Average Price',
+              data: history.map(() => product.avg_price),
+              borderColor: '#94a3b8',
+              borderDash: [5, 5],
+              pointRadius: 0
+            }
+          ]
+        }
+      });
+    }
+
+    function openAlertModal(productId) {
+      const p = allProducts.find(x => x.id === productId);
+      if (!p) return;
+      document.getElementById('alertProductId').value = p.id;
+      document.getElementById('alertProductTitle').textContent = `${p.title} (Current: ${inr(p.current_price)})`;
+      document.getElementById('alertTarget').value = Math.round(p.current_price * 0.9);
+      const modal = document.getElementById('alertModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeModal(id) {
+      const modal = document.getElementById(id);
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    document.getElementById('trackForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('trackBtn');
+      btn.disabled = true;
+      btn.textContent = 'Fetching...';
+      try {
+        const res = await fetch('/api/track', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url: document.getElementById('urlInput').value,
+            compare_group: document.getElementById('groupInput').value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not fetch product');
+        document.getElementById('urlInput').value = '';
+        document.getElementById('groupInput').value = '';
+        showStatus(`Tracking "${data.title}" at ${inr(data.price)}`);
+        await fetchAll();
+      } catch (err) {
+        showStatus(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Track Price';
+      }
+    });
+
+    document.getElementById('alertForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await fetch('/api/alerts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          product_id: Number(document.getElementById('alertProductId').value),
+          target_price: Number(document.getElementById('alertTarget').value),
+          email: document.getElementById('alertEmail').value,
+          telegram_chat_id: document.getElementById('alertTelegram').value
+        })
+      });
+      closeModal('alertModal');
+      showStatus('Price alert saved!');
+      await fetchAll();
+    });
+
+    async function deleteAlert(id) {
+      await fetch(`/api/alerts/${id}`, { method: 'DELETE' });
+      await fetchAll();
+    }
+
+    async function loadDemo() {
+      await fetch('/api/demo', { method: 'POST' });
+      showStatus('Sample Amazon.in & Flipkart data loaded across all tabs.');
+      await fetchAll();
+    }
+
+    async function refreshPrices() {
+      const btn = document.getElementById('refreshBtn');
+      btn.disabled = true;
+      btn.textContent = 'Refreshing...';
+      const res = await fetch('/api/refresh', { method: 'POST' });
+      const data = await res.json();
+      showStatus(`Refreshed ${data.updated} live products.`);
+      btn.disabled = false;
+      btn.textContent = 'Refresh Prices';
+      await fetchAll();
+    }
+
+    fetchAll();
+  </script>
+</body>
+</html>
